@@ -8,7 +8,12 @@ from ..extraction.discovery import discover_pages
 from ..io.io_utils import CompanyRow, JsFallbackRow, LogRow, MainRow, RawHtmlRow
 from ..scraping.rate_limit import HostRateLimiter
 from ..scraping.robots import RobotsCache
-from ..scraping.scraper import extract_text, resolve_url
+from ..scraping.scraper import (
+    extract_text,
+    failure_status,
+    resolve_url,
+    should_try_js_after_static_failure,
+)
 from .scraping import maybe_escalate_to_js, scrape_discovered_pages, scrape_page
 from .utils import (
     build_raw_html_rows,
@@ -35,22 +40,24 @@ def _process_js_only(
     homepage_html: Optional[str] = None
     for url in row.urls:
         status, text, error, html = js_renderer.render_and_extract_with_html(url)  # type: ignore[attr-defined]
-        outcome = "success" if text and len(text) > threshold else "failed_final"
+        outcome = "success" if html else "failed_final"
         log_rows.append(make_log_row(
             row.company_id, url, 1, ts,
             http_status=status, mode="js", text_len=len(text),
-            error_type=None, error_msg=error, outcome=outcome,
+            error_type=failure_status(status, error) if error else None,
+            error_msg=error, outcome=outcome,
         ))
-        if outcome == "success":
+        if html:
             resolved_url = url
             homepage_text = text
             homepage_html = html
             break
 
     if resolved_url is None:
-        return make_failed_main_row(row.company_id, ts, "all_urls_failed"), log_rows, None, []
+        status = failure_status(log_rows[0].http_status_code, log_rows[0].error_message) if log_rows else "all_urls_failed"
+        return make_failed_main_row(row.company_id, ts, status), log_rows, None, []
 
-    static_html, _ = scrape_page(resolved_url, cfg, limiter, robots)
+    static_html, _, _ = scrape_page(resolved_url, cfg, limiter, robots)
     additional_urls: list[str] = []
     if static_html:
         additional_urls = discover_pages(
@@ -77,7 +84,7 @@ def _process_js_only(
         homepage_text=f"[{homepage_slug}]\n{homepage_text}" if homepage_text else None,
         discovered_pages_text=format_page_text(additional_urls, disc_texts) or None,
         total_chars=total_chars,
-        pages_scraped_count=1 + len(disc_texts),
+        pages_scraped_count=1 + sum(1 for text in disc_texts if text),
         extraction_mode_used="js",
         scrape_timestamp=ts,
         status=status_val,
@@ -111,14 +118,47 @@ def _process_static(
         for i, e in enumerate(attempt_entries)
     ]
 
-    if resolved_url is None or homepage_html is None:
-        return make_failed_main_row(row.company_id, ts, "all_urls_failed"), log_rows, None, []
-
-    homepage_text = extract_text(homepage_html)
+    homepage_text = extract_text(homepage_html) if homepage_html else ""
     extraction_mode = "static"
     effective_homepage_html: Optional[str] = homepage_html
 
-    if cfg.scraping.use_js == "optional" and js_renderer is not None:
+    if resolved_url is None or homepage_html is None:
+        if cfg.scraping.use_js == "optional" and js_renderer is not None:
+            for e in attempt_entries:
+                http_status = e.get("http_status_code")
+                if not should_try_js_after_static_failure(http_status):
+                    continue
+                candidate_url = e["url_attempted"]
+                log_rows.append(make_log_row(
+                    row.company_id, candidate_url, len(log_rows) + 1, ts,
+                    http_status=None, mode="js", text_len=0,
+                    error_type=None,
+                    error_msg=f"JS escalation after static {http_status}",
+                    outcome="retried",
+                ))
+                status, js_text, error, js_html = js_renderer.render_and_extract_with_html(candidate_url)  # type: ignore[attr-defined]
+                log_rows.append(make_log_row(
+                    row.company_id, candidate_url, len(log_rows) + 1, ts,
+                    http_status=status, mode="js", text_len=len(js_text),
+                    error_type=failure_status(status, error) if error else None,
+                    error_msg=error, outcome="success" if js_html else "failed_final",
+                ))
+                if js_html:
+                    resolved_url = candidate_url
+                    homepage_html = js_html
+                    effective_homepage_html = js_html
+                    homepage_text = js_text
+                    extraction_mode = "js_after_static_failed"
+                    break
+        if resolved_url is None or homepage_html is None:
+            first_error = attempt_entries[0] if attempt_entries else {}
+            status = failure_status(
+                first_error.get("http_status_code"),
+                first_error.get("error_message"),
+            )
+            return make_failed_main_row(row.company_id, ts, status), log_rows, None, []
+
+    if cfg.scraping.use_js == "optional" and js_renderer is not None and extraction_mode == "static":
         homepage_text, effective_homepage_html, extraction_mode = maybe_escalate_to_js(
             resolved_url, homepage_html, homepage_text, row.company_id, log_rows, cfg, js_renderer
         )
@@ -162,7 +202,7 @@ def _process_static(
         homepage_text=f"[{homepage_slug}]\n{homepage_text}" if homepage_text else None,
         discovered_pages_text=format_page_text(additional_urls, disc_texts) or None,
         total_chars=total_chars,
-        pages_scraped_count=1 + len(disc_texts),
+        pages_scraped_count=1 + sum(1 for text in disc_texts if text),
         extraction_mode_used=extraction_mode,
         scrape_timestamp=ts,
         status=status,

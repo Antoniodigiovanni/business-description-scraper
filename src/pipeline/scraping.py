@@ -8,7 +8,7 @@ from ..extraction.heuristics import needs_js_rendering
 from ..io.io_utils import LogRow
 from ..scraping.rate_limit import HostRateLimiter
 from ..scraping.robots import RobotsCache
-from ..scraping.scraper import extract_text, fetch_with_retry
+from ..scraping.scraper import extract_text, failure_status, fetch_with_retry
 from .utils import host, make_log_row, now_iso
 
 logger = logging.getLogger(__name__)
@@ -19,20 +19,20 @@ def scrape_page(
     cfg: Config,
     limiter: HostRateLimiter,
     robots: RobotsCache,
-) -> tuple[Optional[str], Optional[str]]:
-    """Fetch one page respecting robots.txt and rate limiting. Returns (html, error)."""
+) -> tuple[Optional[str], Optional[str], Optional[int]]:
+    """Fetch one page respecting robots.txt and rate limiting. Returns (html, error, status)."""
     if cfg.scraping.respect_robots_txt and not robots.can_fetch(url):
         logger.debug("robots.txt disallows %s — skipping", url)
-        return None, "robots_disallowed"
+        return None, "robots_disallowed", None
     limiter.wait(host(url))
-    _, html, error, _ = fetch_with_retry(
+    status, html, error, _ = fetch_with_retry(
         url,
         timeout=cfg.scraping.request_timeout_seconds,
         user_agent=cfg.scraping.user_agent,
         max_retries=cfg.scraping.max_retries,
         backoff_seconds=cfg.scraping.retry_backoff_seconds,
     )
-    return html, error
+    return html, error, status
 
 
 def scrape_discovered_pages(
@@ -55,16 +55,18 @@ def scrape_discovered_pages(
             assert js_renderer is not None
             status, text, error, html = js_renderer.render_and_extract_with_html(page_url)  # type: ignore[attr-defined]
         else:
-            html, error = scrape_page(page_url, cfg, limiter, robots)
+            html, error, status = scrape_page(page_url, cfg, limiter, robots)
             text = extract_text(html) if html else ""
-            status = None
-        if text:
-            texts.append(text)
+        texts.append(text)
         htmls.append(html if text else None)
         log_rows.append(make_log_row(
             company_id, page_url, 1, ts,
             http_status=status, mode=mode, text_len=len(text),
-            error_type=type(error).__name__ if error else None,
+            error_type=(
+                error if error == "robots_disallowed"
+                else failure_status(status, error) if error
+                else None
+            ),
             error_msg=error if isinstance(error, str) else None,
             outcome="success" if text else "failed_final",
         ))

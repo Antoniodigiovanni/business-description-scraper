@@ -120,6 +120,24 @@ def test_resolve_picks_first_viable() -> None:
     assert html is not None
 
 
+def test_resolve_accepts_reachable_thin_homepage() -> None:
+    thin_resp = _mock_response(200, "<html><body><p>Short homepage.</p></body></html>")
+
+    with patch("src.scraping.scraper.requests.get", return_value=thin_resp):
+        resolved, html, log = resolve_url(
+            ["http://thin.com"],
+            timeout=10,
+            user_agent="Bot",
+            max_retries=0,
+            backoff_seconds=0.0,
+            min_text_chars=500,
+        )
+
+    assert resolved == "http://thin.com"
+    assert html is not None
+    assert log[0]["outcome"] == "thin_homepage"
+
+
 def test_resolve_returns_none_when_all_fail() -> None:
     with patch("src.scraping.scraper.requests.get", return_value=_mock_response(404)):
         resolved, html, log = resolve_url(

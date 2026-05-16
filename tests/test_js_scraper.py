@@ -111,8 +111,9 @@ def test_renderer_context_manager_cleans_up() -> None:
     try:
         renderer = JsRenderer(timeout_ms=10000, wait_until="load")
         with renderer:
-            assert renderer._browser is not None
-        assert renderer._browser is None or not renderer._browser.is_connected()
+            renderer.render(url)  # trigger lazy browser creation
+            assert len(renderer._all_browsers) == 1
+        assert len(renderer._all_browsers) == 0
     finally:
         server.shutdown()
 

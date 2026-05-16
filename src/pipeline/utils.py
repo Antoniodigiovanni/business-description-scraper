@@ -19,6 +19,8 @@ def format_page_text(urls: list[str], texts: list[str]) -> str:
     """Label each page's text with its URL path so LLMs can distinguish content by section."""
     sections = []
     for url, text in zip(urls, texts):
+        if not text:
+            continue
         slug = urlparse(url).path.rstrip("/") or "/"
         sections.append(f"[{slug}]\n{text}")
     return "\n\n".join(sections)

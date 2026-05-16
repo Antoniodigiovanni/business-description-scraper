@@ -11,6 +11,7 @@ logger = logging.getLogger(__name__)
 
 # Sentinel for "no HTTP status available" (connection-level errors)
 NO_STATUS = -1
+JS_FALLBACK_HTTP_STATUSES = {401, 403, 407, 423, 429, 451}
 
 
 def fetch(
@@ -39,13 +40,50 @@ def fetch(
         return NO_STATUS, None, f"RequestException: {exc}"
 
 
+_MAX_HTML_BYTES = 10 * 1024 * 1024  # trafilatura rejects HTML above ~27 MB
+
+
 def extract_text(html: str) -> str:
+    if len(html) > _MAX_HTML_BYTES:
+        html = html[:_MAX_HTML_BYTES]
     text = trafilatura.extract(html, include_comments=False, include_tables=True)
     return text or ""
 
 
 def _is_retryable(status: int) -> bool:
     return status == NO_STATUS or status >= 500
+
+
+def failure_status(status: Optional[int], error: Optional[str]) -> str:
+    """Map an HTTP/transport failure into a stable company-level status."""
+    if status == 401:
+        return "blocked_401"
+    if status == 403:
+        return "blocked_403"
+    if status == 407:
+        return "blocked_407"
+    if status == 423:
+        return "blocked_423"
+    if status == 429:
+        return "rate_limited_429"
+    if status == 451:
+        return "blocked_451"
+    if status == 404:
+        return "not_found_404"
+    if status is not None and status >= 500:
+        return "server_error"
+    if error:
+        lowered = error.lower()
+        if "timeout" in lowered:
+            return "timeout"
+        if "connectionerror" in lowered or "connection error" in lowered:
+            return "connection_failed"
+        return "request_failed"
+    return "all_urls_failed"
+
+
+def should_try_js_after_static_failure(status: Optional[int]) -> bool:
+    return status in JS_FALLBACK_HTTP_STATUSES
 
 
 def fetch_with_retry(
@@ -96,7 +134,7 @@ def resolve_url(
     backoff_seconds: float,
     min_text_chars: int,
 ) -> Tuple[Optional[str], Optional[str], list[dict]]:
-    """Try URLs in order; return first with a 200 and >500 chars of text.
+    """Try URLs in order; return the first reachable HTML page.
 
     Returns (resolved_url, html, attempt_log_entries).
     """
@@ -112,12 +150,13 @@ def resolve_url(
             "url_attempted": url,
             "http_status_code": status if status != NO_STATUS else None,
             "text_length_extracted": len(text),
-            "error_type": type(error).__name__ if error else None,
+            "error_type": failure_status(status if status != NO_STATUS else None, error) if error else None,
             "error_message": error,
+            "attempts_made": attempts,
         }
 
-        if html and len(text) > min_text_chars:
-            entry["outcome"] = "success"
+        if html:
+            entry["outcome"] = "success" if len(text) >= min_text_chars else "thin_homepage"
             attempt_log.append(entry)
             return url, html, attempt_log
 

@@ -1,8 +1,8 @@
 from __future__ import annotations
 
+import contextlib
 import logging
 import sys
-import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Optional
@@ -18,16 +18,15 @@ from .io.io_utils import (
     read_input,
 )
 from .pipeline import process_company
+from .pipeline.utils import make_failed_main_row, make_log_row, now_iso
 from .scraping.rate_limit import HostRateLimiter
 from .scraping.robots import RobotsCache
 
 logger = logging.getLogger(__name__)
 
-# One JsRenderer per worker thread, initialised by _worker_init.
-_thread_local = threading.local()
-
 
 def setup_logging(cfg: Config) -> None:
+    """Configure root logger with level and handlers from config."""
     level = getattr(logging, cfg.logging.level, logging.INFO)
     fmt = "%(asctime)s %(levelname)-8s %(name)s: %(message)s"
     handlers: list[logging.Handler] = [logging.StreamHandler(sys.stdout)]
@@ -38,6 +37,7 @@ def setup_logging(cfg: Config) -> None:
 
 
 def check_playwright(use_js: str) -> None:
+    """Raise RuntimeError if playwright is not installed but JS rendering is requested."""
     try:
         from playwright.sync_api import sync_playwright  # noqa: F401
     except ImportError:
@@ -48,15 +48,18 @@ def check_playwright(use_js: str) -> None:
         )
 
 
-def _worker_init(use_js: str, timeout_ms: int, wait_until: str) -> None:
-    """Called once per thread in the pool to set up a per-thread JsRenderer."""
-    if use_js in ("true", "optional"):
+@contextlib.contextmanager
+def _maybe_renderer(cfg: Config):
+    """Yield a JsRenderer if JS is enabled, else yield None."""
+    if cfg.scraping.use_js in ("true", "optional"):
         from .scraping.js_scraper import JsRenderer  # noqa: PLC0415
-        renderer = JsRenderer(timeout_ms=timeout_ms, wait_until=wait_until)
-        renderer.__enter__()
-        _thread_local.renderer = renderer
+        with JsRenderer(
+            timeout_ms=cfg.js_rendering.playwright_timeout_seconds * 1000,
+            wait_until=cfg.js_rendering.playwright_wait_until,
+        ) as renderer:
+            yield renderer
     else:
-        _thread_local.renderer = None
+        yield None
 
 
 def _process_one(
@@ -68,8 +71,10 @@ def _process_one(
     log_writer: LogWriter,
     js_fallback_writer: Optional[JsFallbackQueueWriter],
     raw_html_writer: Optional[RawHtmlWriter],
+    renderer: Optional[object],
 ) -> None:
-    renderer = getattr(_thread_local, "renderer", None)
+    """Process a single company and write all output rows; log and swallow unexpected errors."""
+    logger.info("Starting %s", row.company_id)
     try:
         main_row, log_rows, js_fallback, raw_html_rows = process_company(
             row, cfg, limiter, robots, js_renderer=renderer
@@ -86,26 +91,24 @@ def _process_one(
         )
     except Exception as exc:
         logger.error("Unexpected error processing %s: %s", row.company_id, exc, exc_info=True)
-
-
-def process_batch(
-    rows: list[CompanyRow],
-    cfg: Config,
-    limiter: HostRateLimiter,
-    robots: RobotsCache,
-    main_writer: MainOutputWriter,
-    log_writer: LogWriter,
-    js_fallback_writer: Optional[JsFallbackQueueWriter],
-    raw_html_writer: Optional[RawHtmlWriter],
-    js_renderer: Optional[object] = None,
-) -> None:
-    for row in rows:
-        _thread_local.renderer = js_renderer
-        _process_one(row, cfg, limiter, robots, main_writer, log_writer,
-                     js_fallback_writer, raw_html_writer)
+        ts = now_iso()
+        main_writer.write(make_failed_main_row(row.company_id, ts, "all_urls_failed"))
+        log_writer.write(make_log_row(
+            row.company_id,
+            row.urls[0] if row.urls else "",
+            1,
+            ts,
+            http_status=None,
+            mode="none",
+            text_len=0,
+            error_type=type(exc).__name__,
+            error_msg=str(exc),
+            outcome="failed_final",
+        ))
 
 
 def run(cfg: Config) -> None:
+    """Main entry point: read input, dispatch scraping, write all outputs."""
     setup_logging(cfg)
 
     if cfg.scraping.use_js in ("true", "optional"):
@@ -136,47 +139,36 @@ def run(cfg: Config) -> None:
 
     start = time.monotonic()
 
-    if cfg.parallelism.enabled:
-        with ThreadPoolExecutor(
-            max_workers=cfg.parallelism.max_workers,
-            initializer=_worker_init,
-            initargs=(
-                cfg.scraping.use_js,
-                cfg.js_rendering.playwright_timeout_seconds * 1000,
-                cfg.js_rendering.playwright_wait_until,
-            ),
-        ) as executor:
-            futures = [
-                executor.submit(_process_one, row, cfg, limiter, robots,
-                                main_writer, log_writer, js_fallback_writer, raw_html_writer)
-                for row in all_rows
-            ]
-            done = 0
-            for future in as_completed(futures):
-                exc = future.exception()
-                if exc:
-                    logger.error("Worker error: %s", exc)
-                done += 1
-                if done % 100 == 0 or done == total:
-                    elapsed = time.monotonic() - start
-                    rate = done / elapsed if elapsed > 0 else 0
-                    eta = (total - done) / rate if rate > 0 else float("inf")
-                    logger.info(
-                        "Progress: %d/%d (%.1f/min) — ETA %.0fs",
-                        done, total, rate * 60, eta,
+    with _maybe_renderer(cfg) as renderer:
+        if cfg.parallelism.enabled:
+            with ThreadPoolExecutor(max_workers=cfg.parallelism.max_workers) as executor:
+                futures = [
+                    executor.submit(
+                        _process_one, row, cfg, limiter, robots,
+                        main_writer, log_writer, js_fallback_writer, raw_html_writer,
+                        renderer,
                     )
-    else:
-        if cfg.scraping.use_js in ("true", "optional"):
-            from .scraping.js_scraper import JsRenderer  # noqa: PLC0415
-            with JsRenderer(
-                timeout_ms=cfg.js_rendering.playwright_timeout_seconds * 1000,
-                wait_until=cfg.js_rendering.playwright_wait_until,
-            ) as renderer:
-                process_batch(all_rows, cfg, limiter, robots, main_writer, log_writer,
-                              js_fallback_writer, raw_html_writer, renderer)
+                    for row in all_rows
+                ]
+                done = 0
+                for future in as_completed(futures):
+                    exc = future.exception()
+                    if exc:
+                        logger.error("Worker error: %s", exc)
+                    done += 1
+                    log_interval = 10 if total <= 100 else 50
+                    if done % log_interval == 0 or done == total:
+                        elapsed = time.monotonic() - start
+                        rate = done / elapsed if elapsed > 0 else 0
+                        eta = (total - done) / rate if rate > 0 else float("inf")
+                        logger.info(
+                            "Progress: %d/%d (%.1f/min) — ETA %.0fs",
+                            done, total, rate * 60, eta,
+                        )
         else:
-            process_batch(all_rows, cfg, limiter, robots, main_writer, log_writer,
-                          js_fallback_writer, raw_html_writer)
+            for row in all_rows:
+                _process_one(row, cfg, limiter, robots, main_writer, log_writer,
+                             js_fallback_writer, raw_html_writer, renderer)
 
     elapsed = time.monotonic() - start
     rate = total / elapsed if elapsed > 0 else 0

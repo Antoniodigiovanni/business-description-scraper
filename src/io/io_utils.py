@@ -34,7 +34,7 @@ class MainRow:
     pages_scraped_count: int
     extraction_mode_used: str  # static | js | js_after_static_failed | none
     scrape_timestamp: str
-    status: str  # success | thin_content | all_urls_failed | no_urls_provided
+    status: str  # success | thin_content | blocked_403 | timeout | etc.
 
 
 @dataclass

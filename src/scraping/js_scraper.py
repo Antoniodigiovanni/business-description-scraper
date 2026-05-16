@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 from typing import Optional, Tuple
 
 from .scraper import extract_text
@@ -17,34 +18,54 @@ except ImportError:
 
 
 class JsRenderer:
-    """Context manager that renders pages with a headless Chromium browser."""
+    """Context manager providing one Chromium browser per worker thread.
+
+    A single JsRenderer instance is shared across threads. Each thread lazily
+    starts its own browser on first use and keeps it alive for the lifetime of
+    the run. __exit__ closes every browser that was created.
+    """
 
     def __init__(self, timeout_ms: int, wait_until: str) -> None:
         self._timeout_ms = timeout_ms
         self._wait_until = wait_until
-        self._playwright_cm = None   # PlaywrightContextManager — owns __exit__
-        self._playwright = None      # SyncPlaywright — owns .chromium
-        self._browser = None
+        self._local = threading.local()
+        self._lock = threading.Lock()
+        self._all_browsers: list[tuple] = []  # (pw_cm, browser) per thread
 
     def __enter__(self) -> JsRenderer:
-        self._playwright_cm = sync_playwright()
-        self._playwright = self._playwright_cm.__enter__()
-        self._browser = self._playwright.chromium.launch(headless=True)
         return self
 
     def __exit__(self, *args: object) -> None:
-        if self._browser:
-            self._browser.close()
-            self._browser = None
-        if self._playwright_cm:
-            self._playwright_cm.__exit__(*args)
-            self._playwright_cm = None
+        with self._lock:
+            browsers = list(self._all_browsers)
+            self._all_browsers.clear()
+        for pw_cm, browser in browsers:
+            try:
+                browser.close()
+            except Exception:
+                pass
+            try:
+                pw_cm.__exit__(None, None, None)
+            except Exception:
+                pass
+
+    def _browser(self):
+        """Return the calling thread's browser, creating it on first use."""
+        if not getattr(self._local, "browser", None):
+            pw_cm = sync_playwright()
+            pw = pw_cm.__enter__()
+            browser = pw.chromium.launch(headless=True)
+            self._local.pw_cm = pw_cm
+            self._local.browser = browser
+            with self._lock:
+                self._all_browsers.append((pw_cm, browser))
+        return self._local.browser
 
     def render(self, url: str) -> Tuple[Optional[int], Optional[str], Optional[str]]:
         """Return (http_status, html, error_message)."""
-        assert self._browser is not None, "JsRenderer used outside context manager"
-        page = self._browser.new_page()
+        page = None
         try:
+            page = self._browser().new_page()
             response = page.goto(
                 url,
                 timeout=self._timeout_ms,
@@ -56,10 +77,10 @@ class JsRenderer:
         except Exception as exc:
             return None, None, str(exc)
         finally:
-            page.close()
+            if page is not None:
+                page.close()
 
     def render_and_extract(self, url: str) -> Tuple[Optional[int], str, Optional[str]]:
-        """Render URL and return (http_status, extracted_text, error_message)."""
         status, html, error = self.render(url)
         text = extract_text(html) if html else ""
         return status, text, error
@@ -67,7 +88,6 @@ class JsRenderer:
     def render_and_extract_with_html(
         self, url: str
     ) -> Tuple[Optional[int], str, Optional[str], Optional[str]]:
-        """Render URL and return (http_status, extracted_text, error_message, raw_html)."""
         status, html, error = self.render(url)
         text = extract_text(html) if html else ""
         return status, text, error, html
