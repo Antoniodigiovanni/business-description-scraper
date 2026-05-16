@@ -66,7 +66,6 @@ class JsRenderingConfig(BaseModel):
 class ParallelismConfig(BaseModel):
     enabled: bool
     max_workers: int
-    batch_size: int
 
 
 class LoggingConfig(BaseModel):

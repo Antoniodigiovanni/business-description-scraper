@@ -170,7 +170,7 @@ def test_process_company_emits_raw_html_rows(tmp_path: Path) -> None:
             "playwright_timeout_seconds": 30,
             "playwright_wait_until": "networkidle",
         },
-        "parallelism": {"enabled": False, "max_workers": 1, "batch_size": 10},
+        "parallelism": {"enabled": False, "max_workers": 1},
     })
 
     row = CompanyRow(company_id="C1", urls=["https://example.com"])

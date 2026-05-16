@@ -45,7 +45,7 @@ def _write_config(tmp_path: Path, overrides: dict) -> Path:
             "playwright_timeout_seconds": 30,
             "playwright_wait_until": "networkidle",
         },
-        "parallelism": {"enabled": True, "max_workers": 4, "batch_size": 50},
+        "parallelism": {"enabled": True, "max_workers": 4},
     }
     base.update(overrides)
     p = tmp_path / "config.yaml"
