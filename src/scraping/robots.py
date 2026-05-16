@@ -27,6 +27,7 @@ class RobotsCache:
         self._lock = threading.Lock()
 
     def _fetch_parser(self, domain: str) -> Optional[urllib.robotparser.RobotFileParser]:
+        """Fetch and parse robots.txt for domain; return None if unreachable or non-200."""
         robots_url = f"https://{domain}/robots.txt"
         try:
             resp = requests.get(
@@ -52,12 +53,14 @@ class RobotsCache:
         return None
 
     def _get_parser(self, domain: str) -> Optional[urllib.robotparser.RobotFileParser]:
+        """Return the cached parser for domain, fetching it on first access."""
         with self._lock:
             if domain not in self._cache:
                 self._cache[domain] = self._fetch_parser(domain)
             return self._cache[domain]
 
     def can_fetch(self, url: str) -> bool:
+        """Return True if robots.txt permits scraping this URL with the configured user agent."""
         domain = urlparse(url).netloc
         if not domain:
             return True

@@ -27,6 +27,7 @@ def format_page_text(urls: list[str], texts: list[str]) -> str:
 
 
 def make_failed_main_row(company_id: str, ts: str, status: str) -> MainRow:
+    """Return a zero-content MainRow with the given failure status."""
     return MainRow(
         company_id=company_id,
         resolved_url=None,
@@ -52,6 +53,7 @@ def make_log_row(
     error_msg: Optional[str],
     outcome: str,
 ) -> LogRow:
+    """Construct a LogRow from flat keyword arguments."""
     return LogRow(
         company_id=company_id,
         url_attempted=url,
@@ -76,6 +78,7 @@ def build_raw_html_rows(
     discovered_mode: str,
     ts: str,
 ) -> list[RawHtmlRow]:
+    """Build RawHtmlRow records for the homepage and any discovered pages that yielded HTML."""
     rows: list[RawHtmlRow] = []
     if homepage_html:
         rows.append(RawHtmlRow(

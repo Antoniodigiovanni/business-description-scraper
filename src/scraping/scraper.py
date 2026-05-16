@@ -44,6 +44,7 @@ _MAX_HTML_BYTES = 10 * 1024 * 1024  # trafilatura rejects HTML above ~27 MB
 
 
 def extract_text(html: str) -> str:
+    """Extract readable text from HTML using trafilatura; caps input to avoid size rejection."""
     if len(html) > _MAX_HTML_BYTES:
         html = html[:_MAX_HTML_BYTES]
     text = trafilatura.extract(html, include_comments=False, include_tables=True)
@@ -51,6 +52,7 @@ def extract_text(html: str) -> str:
 
 
 def _is_retryable(status: int) -> bool:
+    """Return True for connection failures (NO_STATUS) and 5xx server errors."""
     return status == NO_STATUS or status >= 500
 
 

@@ -15,6 +15,7 @@ LOADING_STATE_PATTERNS = re.compile(
 
 
 def _body_to_script_ratio(html: str) -> float:
+    """Return ratio of body text chars to inline script chars; inf when no scripts are present."""
     soup = BeautifulSoup(html, "lxml")
     script_chars = sum(len(s.get_text()) for s in soup.find_all("script"))
     body_tag = soup.find("body")

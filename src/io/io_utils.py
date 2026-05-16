@@ -20,12 +20,16 @@ import pyarrow.parquet as pq
 
 @dataclass
 class CompanyRow:
+    """Input record: one company with one or more candidate URLs to scrape."""
+
     company_id: str
     urls: List[str]
 
 
 @dataclass
 class MainRow:
+    """One output row per company written to the main results file."""
+
     company_id: str
     resolved_url: Optional[str]
     homepage_text: Optional[str]
@@ -39,6 +43,8 @@ class MainRow:
 
 @dataclass
 class LogRow:
+    """One row per URL attempt written to the per-attempt log file."""
+
     company_id: str
     url_attempted: str
     attempt_number: int
@@ -53,6 +59,8 @@ class LogRow:
 
 @dataclass
 class JsFallbackRow:
+    """Company queued for a follow-up JS-rendering run due to thin static content."""
+
     company_id: str
     url: str
     text_length: int
@@ -61,6 +69,8 @@ class JsFallbackRow:
 
 @dataclass
 class RawHtmlRow:
+    """Raw HTML captured for one scraped page, written to the optional JSONL dump."""
+
     company_id: str
     base_url: str        # resolved homepage URL — same for all pages of this company
     url: str             # this specific page's URL
@@ -75,6 +85,7 @@ class RawHtmlRow:
 # ---------------------------------------------------------------------------
 
 def _normalize_urls(raw: object) -> List[str]:
+    """Coerce the urls cell to a plain list of strings, handling JSON, repr, and bare strings."""
     if raw is None or (isinstance(raw, float) and pd.isna(raw)):
         return []
     if isinstance(raw, list):
@@ -102,6 +113,7 @@ def _normalize_urls(raw: object) -> List[str]:
 
 
 def read_input(path: Path, fmt: str) -> Iterator[CompanyRow]:
+    """Yield CompanyRow objects from a CSV or Parquet input file."""
     if fmt == "csv":
         df = pd.read_csv(path, dtype={"company_id": str})
     else:
@@ -128,6 +140,8 @@ def _dataclass_as_dict(obj: object) -> dict:
 
 
 class _CsvAppendWriter:
+    """Thread-safe append-only CSV writer that writes a header on first use."""
+
     def __init__(self, path: Path, cls: type) -> None:
         self._path = path
         self._headers = _dataclass_headers(cls)
@@ -173,6 +187,8 @@ def _staging_path(parquet_path: Path) -> Path:
 
 
 class MainOutputWriter:
+    """Writes MainRow records; Parquet mode uses a staging CSV for crash safety."""
+
     def __init__(self, path: Path, fmt: str) -> None:
         self._path = path
         self._fmt = fmt
@@ -187,6 +203,7 @@ class MainOutputWriter:
         self._csv_writer.write(row)
 
     def close(self) -> None:
+        """Merge the staging CSV into the final Parquet file and delete the staging file."""
         if self._fmt != "parquet":
             return
         staging = _staging_path(self._path)
@@ -202,6 +219,8 @@ class MainOutputWriter:
 
 
 class LogWriter:
+    """Append-only writer for per-URL attempt log rows."""
+
     def __init__(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         self._writer = _CsvAppendWriter(path, LogRow)
@@ -214,6 +233,8 @@ class LogWriter:
 
 
 class JsFallbackQueueWriter:
+    """Append-only writer for companies queued for a JS follow-up run."""
+
     def __init__(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         self._writer = _CsvAppendWriter(path, JsFallbackRow)
@@ -267,6 +288,7 @@ class RawHtmlWriter:
 # ---------------------------------------------------------------------------
 
 def already_processed_ids(main_output_path: Path, fmt: str) -> set[str]:
+    """Return company_ids already written to the output, including any leftover staging CSV."""
     ids: set[str] = set()
     if main_output_path.exists():
         try:

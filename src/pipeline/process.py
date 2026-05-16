@@ -32,6 +32,7 @@ def _process_js_only(
     js_renderer: object,
     ts: str,
 ) -> tuple[MainRow, list[LogRow], None, list[RawHtmlRow]]:
+    """Scrape all pages for a company using Playwright only (use_js: true path)."""
     log_rows: list[LogRow] = []
     threshold = cfg.scraping.min_text_threshold_chars
 
@@ -99,6 +100,7 @@ def _process_static(
     js_renderer: Optional[object],
     ts: str,
 ) -> tuple[MainRow, list[LogRow], Optional[JsFallbackRow], list[RawHtmlRow]]:
+    """Scrape a company starting with a static fetch, optionally escalating to JS (use_js: false/optional path)."""
     resolved_url, homepage_html, attempt_entries = resolve_url(
         row.urls,
         timeout=cfg.scraping.request_timeout_seconds,
@@ -216,6 +218,7 @@ def process_company(
     robots: RobotsCache,
     js_renderer: Optional[object] = None,
 ) -> tuple[MainRow, list[LogRow], Optional[JsFallbackRow], list[RawHtmlRow]]:
+    """Entry point for per-company scraping; dispatches to JS-only or static path based on config."""
     ts = now_iso()
     if not row.urls:
         return make_failed_main_row(row.company_id, ts, "no_urls_provided"), [], None, []

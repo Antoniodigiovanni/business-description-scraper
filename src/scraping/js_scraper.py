@@ -49,8 +49,8 @@ class JsRenderer:
             except Exception:
                 pass
 
-    def _browser(self):
-        """Return the calling thread's browser, creating it on first use."""
+    def _browser(self) -> object:
+        """Return the calling thread's Chromium browser, launching it on first use."""
         if not getattr(self._local, "browser", None):
             pw_cm = sync_playwright()
             pw = pw_cm.__enter__()
@@ -81,6 +81,7 @@ class JsRenderer:
                 page.close()
 
     def render_and_extract(self, url: str) -> Tuple[Optional[int], str, Optional[str]]:
+        """Render URL and return (http_status, extracted_text, error_message)."""
         status, html, error = self.render(url)
         text = extract_text(html) if html else ""
         return status, text, error
@@ -88,6 +89,7 @@ class JsRenderer:
     def render_and_extract_with_html(
         self, url: str
     ) -> Tuple[Optional[int], str, Optional[str], Optional[str]]:
+        """Render URL and return (http_status, extracted_text, error_message, raw_html)."""
         status, html, error = self.render(url)
         text = extract_text(html) if html else ""
         return status, text, error, html

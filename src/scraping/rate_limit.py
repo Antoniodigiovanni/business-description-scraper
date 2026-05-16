@@ -15,10 +15,12 @@ class HostRateLimiter:
         self._global_lock = threading.Lock()
 
     def _get_host_lock(self, host: str) -> threading.Lock:
+        """Return the per-host lock, creating it under the global lock if needed."""
         with self._global_lock:
             return self._locks[host]
 
     def wait(self, host: str) -> None:
+        """Block until the minimum interval since the last request to this host has elapsed."""
         lock = self._get_host_lock(host)
         with lock:
             elapsed = time.monotonic() - self._last_request[host]
