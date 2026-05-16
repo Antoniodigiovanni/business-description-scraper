@@ -156,16 +156,22 @@ class _CsvAppendWriter:
 
 
 # ---------------------------------------------------------------------------
-# Main output writer  (CSV or Parquet append)
-#
-# Parquet approach: each write flushes a new row-group into a staging CSV,
-# then on close() the full file is re-written as Parquet.  For large runs
-# this keeps memory low while ensuring crash-recovery via the CSV staging file.
-# Alternatively (current impl): accumulate in-memory list and write on close.
-# We go with the simple in-memory approach for v1; parquet files are written
-# atomically at close() time.  Resumability is handled at the company-id level
-# via already_processed_ids(), so partial runs are safe.
 # ---------------------------------------------------------------------------
+# Main output writer  (CSV or Parquet)
+#
+# CSV mode: writes directly to the final file, append-safe at all times.
+#
+# Parquet mode: writes to a staging CSV during the run so every completed
+# company is persisted immediately (crash-safe). On close(), the staging CSV
+# is merged with any existing Parquet from prior completed runs and the final
+# Parquet is written atomically. The staging file is then deleted.
+# already_processed_ids() reads both the Parquet and the staging CSV so
+# resuming after a crash correctly skips companies from both.
+# ---------------------------------------------------------------------------
+
+def _staging_path(parquet_path: Path) -> Path:
+    return parquet_path.with_name(parquet_path.stem + ".staging.csv")
+
 
 class MainOutputWriter:
     def __init__(self, path: Path, fmt: str) -> None:
@@ -174,27 +180,26 @@ class MainOutputWriter:
         self._path.parent.mkdir(parents=True, exist_ok=True)
 
         if fmt == "csv":
-            self._csv_writer: Optional[_CsvAppendWriter] = _CsvAppendWriter(path, MainRow)
-            self._buffer: List[dict] = []
+            self._csv_writer = _CsvAppendWriter(path, MainRow)
         else:
-            self._csv_writer = None
-            self._buffer = []
-            # Load existing rows so we can re-write on close
-            if path.exists():
-                existing = pd.read_parquet(path)
-                self._buffer = existing.to_dict(orient="records")
+            self._csv_writer = _CsvAppendWriter(_staging_path(path), MainRow)
 
     def write(self, row: MainRow) -> None:
-        if self._fmt == "csv":
-            assert self._csv_writer is not None
-            self._csv_writer.write(row)
-        else:
-            self._buffer.append(_dataclass_as_dict(row))
+        self._csv_writer.write(row)
 
     def close(self) -> None:
-        if self._fmt == "parquet" and self._buffer:
-            df = pd.DataFrame(self._buffer)
-            df.to_parquet(self._path, index=False)
+        if self._fmt != "parquet":
+            return
+        staging = _staging_path(self._path)
+        frames: List[pd.DataFrame] = []
+        if self._path.exists():
+            frames.append(pd.read_parquet(self._path))
+        if staging.exists():
+            frames.append(pd.read_csv(staging, dtype={"company_id": str}))
+        if frames:
+            pd.concat(frames, ignore_index=True).to_parquet(self._path, index=False)
+        if staging.exists():
+            staging.unlink()
 
 
 class LogWriter:
@@ -267,14 +272,25 @@ class RawHtmlWriter:
 # ---------------------------------------------------------------------------
 
 def already_processed_ids(main_output_path: Path, fmt: str) -> set[str]:
-    if not main_output_path.exists():
-        return set()
-    try:
-        if fmt == "csv":
-            df = pd.read_csv(main_output_path, usecols=["company_id"], dtype={"company_id": str})
-        else:
-            df = pd.read_parquet(main_output_path, columns=["company_id"])
-            df["company_id"] = df["company_id"].astype(str)
-        return set(df["company_id"].dropna().tolist())
-    except Exception:
-        return set()
+    ids: set[str] = set()
+    # Read completed run output (Parquet or CSV)
+    if main_output_path.exists():
+        try:
+            if fmt == "csv":
+                df = pd.read_csv(main_output_path, usecols=["company_id"], dtype={"company_id": str})
+            else:
+                df = pd.read_parquet(main_output_path, columns=["company_id"])
+                df["company_id"] = df["company_id"].astype(str)
+            ids.update(df["company_id"].dropna().tolist())
+        except Exception:
+            pass
+    # Also read staging CSV left by a crashed Parquet-mode run
+    if fmt == "parquet":
+        staging = _staging_path(main_output_path)
+        if staging.exists():
+            try:
+                df = pd.read_csv(staging, usecols=["company_id"], dtype={"company_id": str})
+                ids.update(df["company_id"].dropna().tolist())
+            except Exception:
+                pass
+    return ids

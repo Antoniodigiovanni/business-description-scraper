@@ -129,6 +129,47 @@ def test_main_output_parquet_roundtrip(tmp_path: Path) -> None:
     assert list(df["company_id"]) == ["C1"]
 
 
+def test_parquet_staging_csv_written_before_close(tmp_path: Path) -> None:
+    path = tmp_path / "results.parquet"
+    writer = MainOutputWriter(path, "parquet")
+    writer.write(_make_main_row("C1"))
+    # staging CSV exists mid-run; final Parquet does not yet
+    staging = path.with_name("results.staging.csv")
+    assert staging.exists()
+    assert not path.exists()
+
+
+def test_parquet_staging_csv_deleted_after_close(tmp_path: Path) -> None:
+    path = tmp_path / "results.parquet"
+    writer = MainOutputWriter(path, "parquet")
+    writer.write(_make_main_row("C1"))
+    writer.close()
+    staging = path.with_name("results.staging.csv")
+    assert not staging.exists()
+    assert path.exists()
+
+
+def test_parquet_resume_merges_staging_with_existing(tmp_path: Path) -> None:
+    path = tmp_path / "results.parquet"
+    # Simulate a completed run: Parquet with C1
+    writer = MainOutputWriter(path, "parquet")
+    writer.write(_make_main_row("C1"))
+    writer.close()
+    # Simulate a crash mid-run: staging CSV with C2 left behind
+    staging = path.with_name("results.staging.csv")
+    writer2 = MainOutputWriter(path, "parquet")
+    writer2.write(_make_main_row("C2"))
+    assert staging.exists()
+    # Resume: already_processed_ids should see both C1 and C2
+    ids = already_processed_ids(path, "parquet")
+    assert ids == {"C1", "C2"}
+    # Completing the run should merge both into the final Parquet
+    writer2.close()
+    df = pd.read_parquet(path)
+    assert set(df["company_id"]) == {"C1", "C2"}
+    assert not staging.exists()
+
+
 # ---------------------------------------------------------------------------
 # already_processed_ids
 # ---------------------------------------------------------------------------
