@@ -8,11 +8,15 @@ from pydantic import BaseModel, field_validator, model_validator
 
 
 class InputConfig(BaseModel):
+    """Source file location and format."""
+
     path: Path
     format: Literal["csv", "parquet"]
 
 
 class OutputConfig(BaseModel):
+    """Paths for all output files produced by the scraper."""
+
     main_path: Path
     main_format: Literal["csv", "parquet"]
     log_path: Path
@@ -21,6 +25,8 @@ class OutputConfig(BaseModel):
 
 
 class ScrapingConfig(BaseModel):
+    """HTTP fetch behaviour, retry policy, and text-quality thresholds."""
+
     use_js: Literal["false", "true", "optional"]
     respect_robots_txt: bool
     user_agent: str
@@ -44,31 +50,53 @@ class ScrapingConfig(BaseModel):
 
 
 class PageDiscoveryConfig(BaseModel):
+    """Controls which additional pages are scraped beyond the homepage."""
+
     scrape_homepage: bool
     follow_nav_links: bool
     nav_link_keywords: list[str]
     use_sitemap_search: bool
     sitemap_only_if_nav_failed: bool
+    sitemap_max_sitemaps: int = 25
 
 
 class NeedsJsHeuristicConfig(BaseModel):
+    """Thresholds and patterns used to decide whether a page needs JS rendering."""
+
     body_to_script_ratio_threshold: float
     spa_signature_patterns: list[str]
     anti_bot_keywords: list[str]
 
 
 class JsRenderingConfig(BaseModel):
+    """Playwright browser settings and the JS-detection heuristic config."""
+
     needs_js_heuristic: NeedsJsHeuristicConfig
     playwright_timeout_seconds: int
-    playwright_wait_until: str
+    playwright_wait_until: Literal["commit", "domcontentloaded", "load", "networkidle"] = "load"
+
+    @field_validator("playwright_wait_until", mode="before")
+    @classmethod
+    def validate_wait_until(cls, v: object) -> str:
+        normalized = str(v).lower()
+        allowed = ("commit", "domcontentloaded", "load", "networkidle")
+        if normalized not in allowed:
+            raise ValueError(
+                f"playwright_wait_until must be one of {allowed!r}, got {v!r}"
+            )
+        return normalized
 
 
 class ParallelismConfig(BaseModel):
+    """Thread-pool settings for parallel company processing."""
+
     enabled: bool
     max_workers: int
 
 
 class LoggingConfig(BaseModel):
+    """Python logging level and optional log file path."""
+
     level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     log_file: Optional[Path] = None
 
@@ -79,6 +107,8 @@ class LoggingConfig(BaseModel):
 
 
 class Config(BaseModel):
+    """Root configuration object validated from config.yaml."""
+
     input: InputConfig
     output: OutputConfig
     scraping: ScrapingConfig
@@ -95,6 +125,7 @@ class Config(BaseModel):
 
 
 def load_config(path: Path) -> Config:
+    """Read and validate config.yaml, returning a fully-typed Config object."""
     with path.open() as fh:
         raw = yaml.safe_load(fh)
     return Config.model_validate(raw)

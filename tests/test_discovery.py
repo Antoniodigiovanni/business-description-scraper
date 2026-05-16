@@ -87,12 +87,14 @@ def _make_config(
     follow_nav: bool = True,
     use_sitemap: bool = True,
     sitemap_only_if_nav_failed: bool = True,
+    sitemap_max_sitemaps: int = 25,
 ) -> MagicMock:
     cfg = MagicMock()
     cfg.follow_nav_links = follow_nav
     cfg.use_sitemap_search = use_sitemap
     cfg.sitemap_only_if_nav_failed = sitemap_only_if_nav_failed
     cfg.nav_link_keywords = KEYWORDS
+    cfg.sitemap_max_sitemaps = sitemap_max_sitemaps
     return cfg
 
 
@@ -119,10 +121,41 @@ def test_sitemap_fallback_not_called_when_nav_succeeds(tmp_path) -> None:
 def test_sitemap_fallback_called_when_nav_empty() -> None:
     html = "<html><body>No nav here</body></html>"
     cfg = _make_config(use_sitemap=True, sitemap_only_if_nav_failed=True)
-    with patch("src.extraction.discovery.sitemap_fallback", return_value=["https://example.com/sitemap-page"]) as mock_sitemap:
+    with patch("src.extraction.discovery.sitemap_fallback", return_value=["https://example.com/about"]) as mock_sitemap:
         pages = discover_pages(html, BASE_URL, cfg, max_pages=15)
     mock_sitemap.assert_called_once()
-    assert "https://example.com/sitemap-page" in pages
+    assert "https://example.com/about" in pages
+
+
+def test_sitemap_fallback_filters_non_keyword_urls() -> None:
+    html = "<html><body>No nav here</body></html>"
+    cfg = _make_config(use_sitemap=True, sitemap_only_if_nav_failed=True)
+    with patch(
+        "src.extraction.discovery.sitemap_fallback",
+        return_value=["https://example.com/blog/post", "https://example.com/services"],
+    ):
+        pages = discover_pages(html, BASE_URL, cfg, max_pages=15)
+    assert pages == ["https://example.com/services"]
+
+
+def test_sitemap_fallback_passes_bounded_max_sitemaps() -> None:
+    with patch("src.extraction.discovery.sitemap_search", return_value=[]) as mock_search:
+        sitemap_fallback(BASE_URL, max_pages=15, max_sitemaps=200)
+    mock_search.assert_called_once_with(BASE_URL, sleep_time=0, max_sitemaps=30)
+
+
+def test_discover_pages_stops_after_max_pages_from_sitemap() -> None:
+    html = "<html><body>No nav here</body></html>"
+    cfg = _make_config(use_sitemap=True, sitemap_only_if_nav_failed=True, sitemap_max_sitemaps=10)
+    sitemap_urls = [
+        "https://example.com/about",
+        "https://example.com/services",
+        "https://example.com/products",
+        "https://example.com/company",
+    ]
+    with patch("src.extraction.discovery.sitemap_fallback", return_value=sitemap_urls):
+        pages = discover_pages(html, BASE_URL, cfg, max_pages=3)
+    assert pages == ["https://example.com/about", "https://example.com/services"]
 
 
 def test_sitemap_always_used_when_flag_false() -> None:

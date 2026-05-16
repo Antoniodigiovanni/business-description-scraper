@@ -10,15 +10,15 @@ output:
   # raw_html_path: output/raw_html.jsonl  # optional: write one JSONL record per scraped page
 
 scraping:
-  use_js: false  # false | true | optional
+  use_js: optional  # false | true | optional
   respect_robots_txt: true
-  user_agent: "Mozilla/5.0 (compatible; CompanyDescriptionScraper/1.0)"
+  user_agent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
   request_timeout_seconds: 10
   per_host_rate_limit_seconds: 1.0
   max_retries: 2
   retry_backoff_seconds: 2.0
   max_pages_per_company: 15
-  min_text_threshold_chars: 500
+  min_text_threshold_chars: 100
 
 page_discovery:
   scrape_homepage: true
@@ -32,8 +32,9 @@ page_discovery:
     - solutions
     - who-we-are
     - overview
-  use_sitemap_search: true
+  use_sitemap_search: false
   sitemap_only_if_nav_failed: true
+  sitemap_max_sitemaps: 25
 
 js_rendering:
   needs_js_heuristic:
@@ -52,10 +53,10 @@ js_rendering:
       - 'Please enable JavaScript'
       - 'cf-browser-verification'
   playwright_timeout_seconds: 30
-  playwright_wait_until: networkidle
+  playwright_wait_until: load
 
 parallelism:
-  enabled: true
+  enabled: false
   max_workers: 8
 
 logging:

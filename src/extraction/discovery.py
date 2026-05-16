@@ -14,10 +14,12 @@ logger = logging.getLogger(__name__)
 
 
 def _same_host(base_url: str, link_url: str) -> bool:
+    """Return True if both URLs share the same netloc."""
     return urlparse(base_url).netloc == urlparse(link_url).netloc
 
 
 def _keyword_matches(url: str, anchor_text: str, keywords: list[str]) -> bool:
+    """Return True if any keyword appears in the URL path slug or anchor text."""
     slug = urlparse(url).path.lower()
     text = anchor_text.lower()
     return any(kw in slug or kw in text for kw in keywords)
@@ -53,10 +55,15 @@ def extract_nav_links(html: str, base_url: str, keywords: list[str]) -> list[str
     return result
 
 
-def sitemap_fallback(base_url: str) -> list[str]:
-    """Return URLs from the site's sitemap via trafilatura."""
+def sitemap_fallback(
+    base_url: str,
+    max_pages: int = 15,
+    max_sitemaps: int = 25,
+) -> list[str]:
+    """Return a small, relevant URL set from the site's sitemap via trafilatura."""
     try:
-        urls = sitemap_search(base_url)
+        bounded_sitemaps = max(1, min(max_sitemaps, max(max_pages * 2, 1)))
+        urls = sitemap_search(base_url, sleep_time=0, max_sitemaps=bounded_sitemaps)
         return list(urls) if urls else []
     except Exception as exc:
         logger.debug("Sitemap search failed for %s: %s", base_url, exc)
@@ -81,11 +88,21 @@ def discover_pages(
     )
 
     if use_sitemap:
-        sitemap_links = sitemap_fallback(base_url)
+        sitemap_links = sitemap_fallback(
+            base_url,
+            max_pages=max_pages,
+            max_sitemaps=getattr(config, "sitemap_max_sitemaps", 25),
+        )
         logger.debug("Sitemap links found for %s: %d", base_url, len(sitemap_links))
         combined: list[str] = nav_links[:]
         seen = set(nav_links)
         for url in sitemap_links:
+            if len(combined) >= max_pages - 1:
+                break
+            if not _same_host(base_url, url):
+                continue
+            if not _keyword_matches(url, "", config.nav_link_keywords):
+                continue
             if url not in seen:
                 combined.append(url)
                 seen.add(url)

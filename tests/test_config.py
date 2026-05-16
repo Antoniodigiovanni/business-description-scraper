@@ -122,3 +122,31 @@ def test_use_js_case_insensitive(tmp_path: Path) -> None:
     cfg_path.write_text(yaml.dump(raw))
     cfg = load_config(cfg_path)
     assert cfg.scraping.use_js == "false"
+
+
+@pytest.mark.parametrize("valid_value", ["commit", "domcontentloaded", "load", "networkidle"])
+def test_valid_playwright_wait_until_values(tmp_path: Path, valid_value: str) -> None:
+    cfg_path = _write_config(tmp_path, {})
+    raw = yaml.safe_load(cfg_path.read_text())
+    raw["js_rendering"]["playwright_wait_until"] = valid_value
+    cfg_path.write_text(yaml.dump(raw))
+    cfg = load_config(cfg_path)
+    assert cfg.js_rendering.playwright_wait_until == valid_value
+
+
+def test_playwright_wait_until_case_insensitive(tmp_path: Path) -> None:
+    cfg_path = _write_config(tmp_path, {})
+    raw = yaml.safe_load(cfg_path.read_text())
+    raw["js_rendering"]["playwright_wait_until"] = "LOAD"
+    cfg_path.write_text(yaml.dump(raw))
+    cfg = load_config(cfg_path)
+    assert cfg.js_rendering.playwright_wait_until == "load"
+
+
+def test_invalid_playwright_wait_until_raises(tmp_path: Path) -> None:
+    cfg_path = _write_config(tmp_path, {})
+    raw = yaml.safe_load(cfg_path.read_text())
+    raw["js_rendering"]["playwright_wait_until"] = "idle-ish"
+    cfg_path.write_text(yaml.dump(raw))
+    with pytest.raises(Exception, match="playwright_wait_until must be one of"):
+        load_config(cfg_path)
