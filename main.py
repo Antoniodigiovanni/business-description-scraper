@@ -50,6 +50,15 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _format_page_text(urls: list[str], texts: list[str]) -> str:
+    """ Label each page's text with its URL path so LLMs can distinguish content by section. """
+    sections = []
+    for url, text in zip(urls, texts):
+        slug = urlparse(url).path.rstrip("/") or "/"
+        sections.append(f"[{slug}]\n{text}")
+    return "\n\n".join(sections)
+
+
 def _make_failed_main_row(company_id: str, ts: str, status: str) -> MainRow:
     return MainRow(
         company_id=company_id,
@@ -244,11 +253,12 @@ def _process_js_only(
         additional_urls, disc_htmls, "js",
         ts,
     )
+    homepage_slug = urlparse(resolved_url).path.rstrip("/") or "/"
     return MainRow(
         company_id=row.company_id,
         resolved_url=resolved_url,
-        homepage_text=homepage_text or None,
-        discovered_pages_text="\n\n".join(disc_texts) or None,
+        homepage_text=f"[{homepage_slug}]\n{homepage_text}" if homepage_text else None,
+        discovered_pages_text=_format_page_text(additional_urls, disc_texts) or None,
         total_chars=total_chars,
         pages_scraped_count=1 + len(disc_texts),
         extraction_mode_used="js",
@@ -359,11 +369,12 @@ def _process_static(
         additional_urls, disc_htmls, page_mode,
         ts,
     )
+    homepage_slug = urlparse(resolved_url).path.rstrip("/") or "/"
     return MainRow(
         company_id=row.company_id,
         resolved_url=resolved_url,
-        homepage_text=homepage_text or None,
-        discovered_pages_text="\n\n".join(disc_texts) or None,
+        homepage_text=f"[{homepage_slug}]\n{homepage_text}" if homepage_text else None,
+        discovered_pages_text=_format_page_text(additional_urls, disc_texts) or None,
         total_chars=total_chars,
         pages_scraped_count=1 + len(disc_texts),
         extraction_mode_used=extraction_mode,
