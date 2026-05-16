@@ -5,7 +5,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
-from js_scraper import JsRenderer
+from src.scraping.js_scraper import JsRenderer
 
 
 # ---------------------------------------------------------------------------

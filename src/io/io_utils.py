@@ -156,7 +156,6 @@ class _CsvAppendWriter:
 
 
 # ---------------------------------------------------------------------------
-# ---------------------------------------------------------------------------
 # Main output writer  (CSV or Parquet)
 #
 # CSV mode: writes directly to the final file, append-safe at all times.
@@ -224,11 +223,7 @@ class JsFallbackQueueWriter:
 
 
 class RawHtmlWriter:
-    """Appends one JSON line per scraped page to a JSONL file.
-
-    Schema per line: company_id, base_url, url, page_role, html, scrape_timestamp.
-    Thread-safe.
-    """
+    """Appends one JSON line per scraped page to a JSONL file. Thread-safe."""
 
     def __init__(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -273,7 +268,6 @@ class RawHtmlWriter:
 
 def already_processed_ids(main_output_path: Path, fmt: str) -> set[str]:
     ids: set[str] = set()
-    # Read completed run output (Parquet or CSV)
     if main_output_path.exists():
         try:
             if fmt == "csv":

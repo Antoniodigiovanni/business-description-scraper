@@ -92,8 +92,6 @@ class Config(BaseModel):
     def check_js_rendering_needed(self) -> Config:
         if self.scraping.use_js == "false":
             return self
-        # Playwright paths need js_rendering to be fully specified — already
-        # guaranteed by the nested model, so nothing extra to check here.
         return self
 
 

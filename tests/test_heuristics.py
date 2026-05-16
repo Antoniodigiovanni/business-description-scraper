@@ -4,7 +4,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from heuristics import needs_js_rendering
+from src.extraction.heuristics import needs_js_rendering
 
 MIN_THRESHOLD = 500
 LONG_TEXT = "word " * 200  # > 500 chars

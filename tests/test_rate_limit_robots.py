@@ -8,8 +8,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from rate_limit import HostRateLimiter
-from robots import RobotsCache
+from src.scraping.rate_limit import HostRateLimiter
+from src.scraping.robots import RobotsCache
 
 
 # ---------------------------------------------------------------------------
@@ -89,32 +89,32 @@ def _make_mock_response(text: str, status: int = 200) -> MagicMock:
 
 def test_robots_allows_permitted_url() -> None:
     cache = RobotsCache(user_agent="TestBot/1.0")
-    with patch("robots.requests.get", return_value=_make_mock_response(ROBOTS_TXT_ALLOW)):
+    with patch("src.scraping.robots.requests.get", return_value=_make_mock_response(ROBOTS_TXT_ALLOW)):
         assert cache.can_fetch("https://example.com/public/page") is True
 
 
 def test_robots_disallows_blocked_path() -> None:
     cache = RobotsCache(user_agent="TestBot/1.0")
-    with patch("robots.requests.get", return_value=_make_mock_response(ROBOTS_TXT_DISALLOW)):
+    with patch("src.scraping.robots.requests.get", return_value=_make_mock_response(ROBOTS_TXT_DISALLOW)):
         assert cache.can_fetch("https://example.com/private/secret") is False
 
 
 def test_robots_allows_on_404() -> None:
     cache = RobotsCache(user_agent="TestBot/1.0")
-    with patch("robots.requests.get", return_value=_make_mock_response("", status=404)):
+    with patch("src.scraping.robots.requests.get", return_value=_make_mock_response("", status=404)):
         assert cache.can_fetch("https://example.com/anything") is True
 
 
 def test_robots_allows_on_fetch_error() -> None:
     import requests as req_lib
     cache = RobotsCache(user_agent="TestBot/1.0")
-    with patch("robots.requests.get", side_effect=req_lib.ConnectionError("timeout")):
+    with patch("src.scraping.robots.requests.get", side_effect=req_lib.ConnectionError("timeout")):
         assert cache.can_fetch("https://example.com/anything") is True
 
 
 def test_robots_caches_per_domain() -> None:
     cache = RobotsCache(user_agent="TestBot/1.0")
-    with patch("robots.requests.get", return_value=_make_mock_response(ROBOTS_TXT_ALLOW)) as mock_get:
+    with patch("src.scraping.robots.requests.get", return_value=_make_mock_response(ROBOTS_TXT_ALLOW)) as mock_get:
         cache.can_fetch("https://example.com/a")
         cache.can_fetch("https://example.com/b")
     # robots.txt should only be fetched once for the same domain

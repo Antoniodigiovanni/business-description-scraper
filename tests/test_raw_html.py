@@ -6,7 +6,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from io_utils import RawHtmlRow, RawHtmlWriter
+from src.io.io_utils import RawHtmlRow, RawHtmlWriter
 
 
 # ---------------------------------------------------------------------------
@@ -126,11 +126,11 @@ def test_raw_html_writer_creates_parent_dirs(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 def test_process_company_emits_raw_html_rows(tmp_path: Path) -> None:
-    from config import Config
-    from io_utils import CompanyRow
-    from main import process_company
-    from rate_limit import HostRateLimiter
-    from robots import RobotsCache
+    from src.config import Config
+    from src.io.io_utils import CompanyRow
+    from src.pipeline import process_company
+    from src.scraping.rate_limit import HostRateLimiter
+    from src.scraping.robots import RobotsCache
 
     LONG_HTML = "<html><body><p>" + "word " * 200 + "</p></body></html>"
 
@@ -177,7 +177,7 @@ def test_process_company_emits_raw_html_rows(tmp_path: Path) -> None:
     limiter = HostRateLimiter(0.0)
     robots = RobotsCache("Bot/1.0")
 
-    with patch("main.resolve_url") as mock_resolve:
+    with patch("src.pipeline.process.resolve_url") as mock_resolve:
         mock_resolve.return_value = ("https://example.com", LONG_HTML, [
             {"url_attempted": "https://example.com", "http_status_code": 200,
              "text_length_extracted": 1000, "error_type": None, "error_message": None,

@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from discovery import discover_pages, extract_nav_links, sitemap_fallback
+from src.extraction.discovery import discover_pages, extract_nav_links, sitemap_fallback
 
 
 KEYWORDS = ["about", "company", "products", "services", "who-we-are"]
@@ -111,7 +111,7 @@ def test_discover_pages_caps_at_max_minus_one() -> None:
 
 def test_sitemap_fallback_not_called_when_nav_succeeds(tmp_path) -> None:
     cfg = _make_config(use_sitemap=True, sitemap_only_if_nav_failed=True)
-    with patch("discovery.sitemap_fallback") as mock_sitemap:
+    with patch("src.extraction.discovery.sitemap_fallback") as mock_sitemap:
         pages = discover_pages(FIXTURE_HTML, BASE_URL, cfg, max_pages=15)
     mock_sitemap.assert_not_called()
 
@@ -119,7 +119,7 @@ def test_sitemap_fallback_not_called_when_nav_succeeds(tmp_path) -> None:
 def test_sitemap_fallback_called_when_nav_empty() -> None:
     html = "<html><body>No nav here</body></html>"
     cfg = _make_config(use_sitemap=True, sitemap_only_if_nav_failed=True)
-    with patch("discovery.sitemap_fallback", return_value=["https://example.com/sitemap-page"]) as mock_sitemap:
+    with patch("src.extraction.discovery.sitemap_fallback", return_value=["https://example.com/sitemap-page"]) as mock_sitemap:
         pages = discover_pages(html, BASE_URL, cfg, max_pages=15)
     mock_sitemap.assert_called_once()
     assert "https://example.com/sitemap-page" in pages
@@ -127,7 +127,7 @@ def test_sitemap_fallback_called_when_nav_empty() -> None:
 
 def test_sitemap_always_used_when_flag_false() -> None:
     cfg = _make_config(use_sitemap=True, sitemap_only_if_nav_failed=False)
-    with patch("discovery.sitemap_fallback", return_value=["https://example.com/extra"]) as mock_sitemap:
+    with patch("src.extraction.discovery.sitemap_fallback", return_value=["https://example.com/extra"]) as mock_sitemap:
         pages = discover_pages(FIXTURE_HTML, BASE_URL, cfg, max_pages=15)
     mock_sitemap.assert_called_once()
 

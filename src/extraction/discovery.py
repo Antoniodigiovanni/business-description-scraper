@@ -8,7 +8,7 @@ from bs4 import BeautifulSoup
 from trafilatura.sitemaps import sitemap_search
 
 if TYPE_CHECKING:
-    from config import PageDiscoveryConfig
+    from ..config import PageDiscoveryConfig
 
 logger = logging.getLogger(__name__)
 
@@ -26,7 +26,7 @@ def _keyword_matches(url: str, anchor_text: str, keywords: list[str]) -> bool:
 def extract_nav_links(html: str, base_url: str, keywords: list[str]) -> list[str]:
     """Extract internal links from <nav> and header <a> tags matching keywords."""
     soup = BeautifulSoup(html, "lxml")
-    candidates: list[tuple[str, str]] = []  # (href, anchor_text)
+    candidates: list[tuple[str, str]] = []
 
     for nav in soup.find_all("nav"):
         for a in nav.find_all("a", href=True):
@@ -92,5 +92,4 @@ def discover_pages(
     else:
         combined = nav_links
 
-    # Reserve one slot for the homepage
     return combined[: max_pages - 1]

@@ -99,7 +99,6 @@ def resolve_url(
     """Try URLs in order; return first with a 200 and >500 chars of text.
 
     Returns (resolved_url, html, attempt_log_entries).
-    attempt_log_entries are partial dicts — callers fill in company_id etc.
     """
     attempt_log: list[dict] = []
 
@@ -108,7 +107,6 @@ def resolve_url(
             url, timeout, user_agent, max_retries, backoff_seconds
         )
         text = extract_text(html) if html else ""
-        is_final_attempt = True
 
         entry: dict = {
             "url_attempted": url,

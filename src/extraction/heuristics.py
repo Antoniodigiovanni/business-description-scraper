@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Tuple
 from bs4 import BeautifulSoup
 
 if TYPE_CHECKING:
-    from config import NeedsJsHeuristicConfig
+    from ..config import NeedsJsHeuristicConfig
 
 LOADING_STATE_PATTERNS = re.compile(
     r"loading\.\.\.|spinner|skeleton-loader|please wait",

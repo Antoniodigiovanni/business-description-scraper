@@ -7,7 +7,7 @@ from datetime import datetime
 import pandas as pd
 import pytest
 
-from io_utils import (
+from src.io.io_utils import (
     CompanyRow,
     JsFallbackRow,
     JsFallbackQueueWriter,

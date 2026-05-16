@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from config import Config, load_config
+from src.config import Config, load_config
 
 
 def _write_config(tmp_path: Path, overrides: dict) -> Path:

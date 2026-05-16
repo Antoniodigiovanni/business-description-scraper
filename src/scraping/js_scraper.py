@@ -2,10 +2,10 @@ from __future__ import annotations
 
 from typing import Optional, Tuple
 
-from scraper import extract_text
+from .scraper import extract_text
 
 # Playwright is imported at module load only when use_js != "false".
-# This module must NOT be imported unless needed — main.py guards the import.
+# This module must NOT be imported unless needed — runner.py guards the import.
 try:
     from playwright.sync_api import sync_playwright
 except ImportError:
@@ -41,10 +41,7 @@ class JsRenderer:
             self._playwright_cm = None
 
     def render(self, url: str) -> Tuple[Optional[int], Optional[str], Optional[str]]:
-        """Return (http_status, html, error_message).
-
-        http_status may be None if navigation fails before a response is received.
-        """
+        """Return (http_status, html, error_message)."""
         assert self._browser is not None, "JsRenderer used outside context manager"
         page = self._browser.new_page()
         try:
