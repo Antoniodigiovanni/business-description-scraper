@@ -1,0 +1,64 @@
+input:
+  path: data/companies.csv
+  format: csv  # csv or parquet
+
+output:
+  main_path: output/results.parquet
+  main_format: parquet  # csv or parquet
+  log_path: output/log.csv
+  js_fallback_queue_path: output/js_fallback_queue.csv
+  # raw_html_path: output/raw_html.jsonl  # optional: write one JSONL record per scraped page
+
+scraping:
+  use_js: false  # false | true | optional
+  respect_robots_txt: true
+  user_agent: "Mozilla/5.0 (compatible; CompanyDescriptionScraper/1.0)"
+  request_timeout_seconds: 10
+  per_host_rate_limit_seconds: 1.0
+  max_retries: 2
+  retry_backoff_seconds: 2.0
+  max_pages_per_company: 15
+  min_text_threshold_chars: 500
+
+page_discovery:
+  scrape_homepage: true
+  follow_nav_links: true
+  nav_link_keywords:
+    - about
+    - company
+    - products
+    - services
+    - what-we-do
+    - solutions
+    - who-we-are
+    - overview
+  use_sitemap_search: true
+  sitemap_only_if_nav_failed: true
+
+js_rendering:
+  needs_js_heuristic:
+    body_to_script_ratio_threshold: 0.1
+    spa_signature_patterns:
+      - 'id="root"'
+      - 'id="app"'
+      - '__NEXT_DATA__'
+      - 'data-reactroot'
+      - 'ng-version'
+      - '__NUXT__'
+      - 'data-server-rendered'
+    anti_bot_keywords:
+      - 'Checking your browser'
+      - 'DDoS protection'
+      - 'Please enable JavaScript'
+      - 'cf-browser-verification'
+  playwright_timeout_seconds: 30
+  playwright_wait_until: networkidle
+
+parallelism:
+  enabled: true
+  max_workers: 8
+  batch_size: 100
+
+logging:
+  level: INFO
+  log_file: output/scraper.log

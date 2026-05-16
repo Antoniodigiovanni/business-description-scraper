@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Output files
+*.parquet
+output/
+logs/
+
+# Config overrides and secrets
+.env
+*.local.yaml
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
