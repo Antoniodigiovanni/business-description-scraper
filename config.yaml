@@ -58,6 +58,7 @@ js_rendering:
 parallelism:
   enabled: false
   max_workers: 8
+  max_js_workers: 2
 
 logging:
   level: INFO

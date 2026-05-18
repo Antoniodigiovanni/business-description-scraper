@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Literal, Optional
 
 import yaml
-from pydantic import BaseModel, field_validator, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class InputConfig(BaseModel):
@@ -92,6 +92,7 @@ class ParallelismConfig(BaseModel):
 
     enabled: bool
     max_workers: int
+    max_js_workers: int = Field(default=2, ge=1)
 
 
 class LoggingConfig(BaseModel):
