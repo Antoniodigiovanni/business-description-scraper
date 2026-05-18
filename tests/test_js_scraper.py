@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
-from src.scraping.js_scraper import JsRenderer
+from src.scraping.js_scraper import JsRenderer, JsRenderLimiter
 
 
 # ---------------------------------------------------------------------------
@@ -130,3 +132,57 @@ def test_renderer_multiple_pages_same_context() -> None:
     finally:
         server1.shutdown()
         server2.shutdown()
+
+
+# ---------------------------------------------------------------------------
+# JsRenderLimiter tests (no Playwright needed — uses a fake renderer)
+# ---------------------------------------------------------------------------
+
+class _FakeRenderer:
+    """Fake renderer that tracks concurrent call depth without touching Playwright."""
+
+    def __init__(self, sleep_seconds: float = 0.05) -> None:
+        self._sleep = sleep_seconds
+        self._lock = threading.Lock()
+        self.in_flight = 0
+        self.peak = 0
+
+    def _track(self):
+        with self._lock:
+            self.in_flight += 1
+            self.peak = max(self.peak, self.in_flight)
+        time.sleep(self._sleep)
+        with self._lock:
+            self.in_flight -= 1
+
+    def render(self, url: str):
+        self._track()
+        return 200, "<html/>", None
+
+    def render_and_extract(self, url: str):
+        self._track()
+        return 200, "text", None
+
+    def render_and_extract_with_html(self, url: str):
+        self._track()
+        return 200, "text", None, "<html/>"
+
+
+def test_js_render_limiter_caps_concurrency() -> None:
+    fake = _FakeRenderer(sleep_seconds=0.05)
+    limiter = JsRenderLimiter(fake, threading.Semaphore(2))
+    threads = [threading.Thread(target=lambda: limiter.render("x")) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert fake.peak <= 2
+
+
+def test_js_render_limiter_delegates_render_and_extract_with_html() -> None:
+    fake = _FakeRenderer()
+    limiter = JsRenderLimiter(fake, threading.Semaphore(1))
+    status, text, error, html = limiter.render_and_extract_with_html("x")
+    assert status == 200
+    assert html == "<html/>"
+    assert error is None

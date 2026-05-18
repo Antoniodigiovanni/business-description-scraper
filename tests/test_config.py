@@ -45,7 +45,7 @@ def _write_config(tmp_path: Path, overrides: dict) -> Path:
             "playwright_timeout_seconds": 30,
             "playwright_wait_until": "networkidle",
         },
-        "parallelism": {"enabled": True, "max_workers": 4},
+        "parallelism": {"enabled": True, "max_workers": 4, "max_js_workers": 2},
     }
     base.update(overrides)
     p = tmp_path / "config.yaml"
@@ -149,4 +149,32 @@ def test_invalid_playwright_wait_until_raises(tmp_path: Path) -> None:
     raw["js_rendering"]["playwright_wait_until"] = "idle-ish"
     cfg_path.write_text(yaml.dump(raw))
     with pytest.raises(Exception, match="playwright_wait_until must be one of"):
+        load_config(cfg_path)
+
+
+def test_max_js_workers_default(tmp_path: Path) -> None:
+    cfg_path = _write_config(tmp_path, {})
+    raw = yaml.safe_load(cfg_path.read_text())
+    del raw["parallelism"]["max_js_workers"]
+    cfg_path.write_text(yaml.dump(raw))
+    cfg = load_config(cfg_path)
+    assert cfg.parallelism.max_js_workers == 2
+
+
+def test_max_js_workers_accepts_positive(tmp_path: Path) -> None:
+    cfg_path = _write_config(tmp_path, {})
+    raw = yaml.safe_load(cfg_path.read_text())
+    raw["parallelism"]["max_js_workers"] = 5
+    cfg_path.write_text(yaml.dump(raw))
+    cfg = load_config(cfg_path)
+    assert cfg.parallelism.max_js_workers == 5
+
+
+@pytest.mark.parametrize("bad_value", [0, -1])
+def test_max_js_workers_rejects_non_positive(tmp_path: Path, bad_value: int) -> None:
+    cfg_path = _write_config(tmp_path, {})
+    raw = yaml.safe_load(cfg_path.read_text())
+    raw["parallelism"]["max_js_workers"] = bad_value
+    cfg_path.write_text(yaml.dump(raw))
+    with pytest.raises(Exception):
         load_config(cfg_path)
