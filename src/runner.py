@@ -50,14 +50,15 @@ def check_playwright(use_js: str) -> None:
 
 @contextlib.contextmanager
 def _maybe_renderer(cfg: Config):
-    """Yield a JsRenderer if JS is enabled, else yield None."""
+    """Yield a JsRenderLimiter if JS is enabled, else yield None."""
     if cfg.scraping.use_js in ("true", "optional"):
-        from .scraping.js_scraper import JsRenderer  # noqa: PLC0415
+        import threading  # noqa: PLC0415
+        from .scraping.js_scraper import JsRenderer, JsRenderLimiter  # noqa: PLC0415
         with JsRenderer(
             timeout_ms=cfg.js_rendering.playwright_timeout_seconds * 1000,
             wait_until=cfg.js_rendering.playwright_wait_until,
         ) as renderer:
-            yield renderer
+            yield JsRenderLimiter(renderer, threading.Semaphore(cfg.parallelism.max_js_workers))
     else:
         yield None
 
@@ -139,38 +140,40 @@ def run(cfg: Config) -> None:
 
     start = time.monotonic()
 
-    with _maybe_renderer(cfg) as renderer:
-        if cfg.parallelism.enabled:
-            with ThreadPoolExecutor(max_workers=cfg.parallelism.max_workers) as executor:
-                futures = [
-                    executor.submit(
-                        _process_one, row, cfg, limiter, robots,
-                        main_writer, log_writer, js_fallback_writer, raw_html_writer,
-                        renderer,
-                    )
-                    for row in all_rows
-                ]
-                done = 0
-                for future in as_completed(futures):
-                    exc = future.exception()
-                    if exc:
-                        logger.error("Worker error: %s", exc)
-                    done += 1
-                    log_interval = 10 if total <= 100 else 50
-                    if done % log_interval == 0 or done == total:
-                        elapsed = time.monotonic() - start
-                        rate = done / elapsed if elapsed > 0 else 0
-                        eta = (total - done) / rate if rate > 0 else float("inf")
-                        logger.info(
-                            "Progress: %d/%d (%.1f/min) — ETA %.0fs",
-                            done, total, rate * 60, eta,
+    try:
+        with _maybe_renderer(cfg) as renderer:
+            if cfg.parallelism.enabled:
+                with ThreadPoolExecutor(max_workers=cfg.parallelism.max_workers) as executor:
+                    futures = [
+                        executor.submit(
+                            _process_one, row, cfg, limiter, robots,
+                            main_writer, log_writer, js_fallback_writer, raw_html_writer,
+                            renderer,
                         )
-        else:
-            for row in all_rows:
-                _process_one(row, cfg, limiter, robots, main_writer, log_writer,
-                             js_fallback_writer, raw_html_writer, renderer)
+                        for row in all_rows
+                    ]
+                    done = 0
+                    for future in as_completed(futures):
+                        exc = future.exception()
+                        if exc:
+                            logger.error("Worker error: %s", exc)
+                        done += 1
+                        log_interval = 10 if total <= 100 else 50
+                        if done % log_interval == 0 or done == total:
+                            elapsed = time.monotonic() - start
+                            rate = done / elapsed if elapsed > 0 else 0
+                            eta = (total - done) / rate if rate > 0 else float("inf")
+                            logger.info(
+                                "Progress: %d/%d (%.1f/min) — ETA %.0fs",
+                                done, total, rate * 60, eta,
+                            )
+            else:
+                for row in all_rows:
+                    _process_one(row, cfg, limiter, robots, main_writer, log_writer,
+                                 js_fallback_writer, raw_html_writer, renderer)
 
-    elapsed = time.monotonic() - start
-    rate = total / elapsed if elapsed > 0 else 0
-    logger.info("Done. %d companies in %.1fs (%.1f/min)", total, elapsed, rate * 60)
-    main_writer.close()
+        elapsed = time.monotonic() - start
+        rate = total / elapsed if elapsed > 0 else 0
+        logger.info("Done. %d companies in %.1fs (%.1f/min)", total, elapsed, rate * 60)
+    finally:
+        main_writer.close()

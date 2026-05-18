@@ -93,3 +93,32 @@ class JsRenderer:
         status, html, error = self.render(url)
         text = extract_text(html) if html else ""
         return status, text, error, html
+
+
+class JsRenderLimiter:
+    """Wraps a JsRenderer and caps concurrent render calls with a shared semaphore.
+
+    Lets static company parallelism run wide while keeping Playwright browser
+    count bounded across all worker threads.
+    """
+
+    def __init__(self, renderer: JsRenderer, semaphore: threading.Semaphore) -> None:
+        self._renderer = renderer
+        self._sem = semaphore
+
+    def render(self, url: str) -> Tuple[Optional[int], Optional[str], Optional[str]]:
+        """Acquire semaphore then delegate to the underlying renderer."""
+        with self._sem:
+            return self._renderer.render(url)
+
+    def render_and_extract(self, url: str) -> Tuple[Optional[int], str, Optional[str]]:
+        """Acquire semaphore then delegate to the underlying renderer."""
+        with self._sem:
+            return self._renderer.render_and_extract(url)
+
+    def render_and_extract_with_html(
+        self, url: str
+    ) -> Tuple[Optional[int], str, Optional[str], Optional[str]]:
+        """Acquire semaphore then delegate to the underlying renderer."""
+        with self._sem:
+            return self._renderer.render_and_extract_with_html(url)
